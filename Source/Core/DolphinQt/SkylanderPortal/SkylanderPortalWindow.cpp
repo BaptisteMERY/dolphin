@@ -523,21 +523,7 @@ void SkylanderPortalWindow::LoadSelected()
 
     if (create_file_response == QMessageBox::Yes)
     {
-      QString predef_name = m_collection_path;
-      const auto found_sky =
-          IOS::HLE::USB::list_skylanders.find(std::make_pair(m_sky_id, m_sky_var));
-      if (found_sky != IOS::HLE::USB::list_skylanders.end())
-      {
-        predef_name += QString::fromStdString(std::string(found_sky->second.name) + ".sky");
-      }
-      else
-      {
-        // i18n: This is used to create a file name. The string must end in ".sky".
-        const QString str = tr("Unknown(%1 %2).sky");
-        predef_name += str.arg(m_sky_id, m_sky_var);
-      }
-
-      CreateSkyfile(predef_name, true);
+      CreateSkyfile(m_collection_path + GetDefaultFileName(m_sky_id, m_sky_var), true);
     }
   }
   else
@@ -608,18 +594,7 @@ void SkylanderPortalWindow::CreateSkylanderAdvanced()
       return;
     }
 
-    QString predef_name = m_last_skylander_path;
-    const auto found_sky = IOS::HLE::USB::list_skylanders.find(std::make_pair(m_sky_id, m_sky_var));
-    if (found_sky != IOS::HLE::USB::list_skylanders.end())
-    {
-      predef_name += QString::fromStdString(std::string(found_sky->second.name) + ".sky");
-    }
-    else
-    {
-      // i18n: This is used to create a file name. The string must end in ".sky".
-      QString str = tr("Unknown(%1 %2).sky");
-      predef_name += str.arg(m_sky_id, m_sky_var);
-    }
+    const QString predef_name = m_last_skylander_path + GetDefaultFileName(m_sky_id, m_sky_var);
 
     QString file_path = DolphinFileDialog::getSaveFileName(
         this, tr("Create Skylander File"), predef_name, tr("Skylander (*.sky);;All Files (*)"));
@@ -931,6 +906,16 @@ QString SkylanderPortalWindow::GetFilePath(u16 id, u16 var) const
     }
   }
   return {};
+}
+
+QString SkylanderPortalWindow::GetDefaultFileName(u16 id, u16 var)
+{
+  const auto found_sky = IOS::HLE::USB::list_skylanders.find(std::make_pair(id, var));
+  if (found_sky != IOS::HLE::USB::list_skylanders.end())
+    return QString::fromStdString(std::string(found_sky->second.name) + ".sky");
+
+  // i18n: This is used to create a file name. The string must end in ".sky".
+  return tr("Unknown(%1 %2).sky").arg(id).arg(var);
 }
 
 u8 SkylanderPortalWindow::GetCurrentSlot() const

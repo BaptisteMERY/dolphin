@@ -78,6 +78,7 @@ private:
   // Helpers
   bool PassesFilter(const QString& name, u16 id, u16 var) const;
   QString GetFilePath(u16 id, u16 var) const;
+  static QString GetDefaultFileName(u16 id, u16 var);
   u8 GetCurrentSlot() const;
   int GetElementRadio() const;
   int GetTypeRadio() const;
