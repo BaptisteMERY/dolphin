@@ -403,10 +403,14 @@ add_executable(dolphin-emu
   Settings/USBDevicePicker.h
   Settings/WiiPane.cpp
   Settings/WiiPane.h
+  SkylanderPortal/SkylanderGallery.cpp
+  SkylanderPortal/SkylanderGallery.h
   SkylanderPortal/SkylanderModifyDialog.cpp
   SkylanderPortal/SkylanderModifyDialog.h
   SkylanderPortal/SkylanderPortalWindow.cpp
   SkylanderPortal/SkylanderPortalWindow.h
+  SkylanderPortal/SkylanderThumbnails.cpp
+  SkylanderPortal/SkylanderThumbnails.h
   TAS/GCTASInputWindow.cpp
   TAS/GCTASInputWindow.h
   TAS/GBATASInputWindow.cpp
