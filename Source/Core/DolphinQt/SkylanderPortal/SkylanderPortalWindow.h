@@ -20,9 +20,10 @@
 class QCheckBox;
 class QGroupBox;
 class QLineEdit;
+class QPoint;
 class QPushButton;
 class QRadioButton;
-class QListWidget;
+class SkylanderGallery;
 
 using Element = IOS::HLE::USB::Element;
 using Game = IOS::HLE::USB::Game;
@@ -63,6 +64,8 @@ private:
   void SelectCollectionPath();
   void LoadSelected();
   void LoadFromFile();
+  void CreateNewCopy();
+  void ShowGalleryMenu(const QPoint& pos);
   void ClearSlot(u8 slot);
   void CreateSkylanderAdvanced();
   void ModifySkylander();
@@ -74,12 +77,14 @@ private:
   void CreateSkyfile(const QString& path, bool load_after);
   void LoadSkyfilePath(u8 slot, const QString& path);
   void UpdateSlotNames();
+  bool HandleSlotDragEvent(QEvent* event);
 
   // Helpers
   bool PassesFilter(const QString& name, u16 id, u16 var) const;
   QString GetFilePath(u16 id, u16 var) const;
   static QString GetDefaultFileName(u16 id, u16 var);
   u8 GetCurrentSlot() const;
+  u8 GetSlotAt(const QPoint& pos) const;
   int GetElementRadio() const;
   int GetTypeRadio() const;
   static QBrush GetBaseColor(std::pair<const u16, const u16> ids, bool dark_theme);
@@ -92,6 +97,8 @@ private:
   QFrame* m_group_skylanders;
   QFrame* m_command_buttons;
   std::array<QRadioButton*, MAX_SKYLANDERS> m_slot_radios;
+  // The slot to return to if a figure is dragged over the slots without being dropped
+  u8 m_slot_before_drag = 0;
 
   // Qt is not guaranteed to keep track of file paths using native file pickers, so we use this
   // variable to ensure we open at the most recent Skylander file location
@@ -106,7 +113,7 @@ private:
   std::array<QRadioButton*, NUM_SKYLANDER_TYPES> m_type_filter;
   QCheckBox* m_only_show_collection;
   QLineEdit* m_sky_search;
-  QListWidget* m_skylander_list;
+  SkylanderGallery* m_skylander_list;
   u16 m_sky_id = 0;
   u16 m_sky_var = 0;
 };

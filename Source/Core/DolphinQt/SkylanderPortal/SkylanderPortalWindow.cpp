@@ -10,6 +10,7 @@
 #include <QComboBox>
 #include <QCompleter>
 #include <QDialogButtonBox>
+#include <QDropEvent>
 #include <QEvent>
 #include <QGroupBox>
 #include <QKeyEvent>
@@ -17,9 +18,11 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSlider>
 #include <QStackedWidget>
 #include <QString>
 #include <QStringConverter>
@@ -37,6 +40,7 @@
 #include "DolphinQt/QtUtils/DolphinFileDialog.h"
 #include "DolphinQt/Resources.h"
 #include "DolphinQt/Settings.h"
+#include "DolphinQt/SkylanderPortal/SkylanderGallery.h"
 #include "SkylanderModifyDialog.h"
 
 SkylanderPortalWindow::SkylanderPortalWindow(QWidget* parent) : QWidget(parent)
@@ -174,6 +178,8 @@ QVBoxLayout* SkylanderPortalWindow::CreateSlotLayout()
     auto* label_skyname = new QLabel(tr("Skylander %1").arg(i + 1));
     m_edit_skylanders[i] = new QLineEdit();
     m_edit_skylanders[i]->setEnabled(false);
+    // Let m_group_skylanders handle drops instead
+    m_edit_skylanders[i]->setAcceptDrops(false);
 
     QRadioButton* button = new QRadioButton;
     m_slot_radios[i] = button;
@@ -187,6 +193,8 @@ QVBoxLayout* SkylanderPortalWindow::CreateSlotLayout()
   m_slot_radios[0]->setChecked(true);
 
   m_group_skylanders->setLayout(vbox_group);
+  m_group_skylanders->setAcceptDrops(true);
+  m_group_skylanders->installEventFilter(this);
   m_group_skylanders->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
   scroll_area->setWidget(m_group_skylanders);
   scroll_area->setWidgetResizable(true);
@@ -204,9 +212,12 @@ QVBoxLayout* SkylanderPortalWindow::CreateFinderLayout()
   auto* main_layout = new QVBoxLayout();
 
   // WIDGET: Skylander List
-  m_skylander_list = new QListWidget;
+  m_skylander_list = new SkylanderGallery;
   connect(m_skylander_list, &QListWidget::itemDoubleClicked, this,
           &SkylanderPortalWindow::LoadSelected);
+  m_skylander_list->setContextMenuPolicy(Qt::CustomContextMenu);
+  connect(m_skylander_list, &QWidget::customContextMenuRequested, this,
+          &SkylanderPortalWindow::ShowGalleryMenu);
 
   auto* collection_layout = new QHBoxLayout();
 
@@ -436,13 +447,32 @@ QVBoxLayout* SkylanderPortalWindow::CreateFinderLayout()
 
   search_checkbox_scroll_area->setMinimumWidth(search_radio_group->width() + 20);
   search_radio_scroll_area->setMinimumWidth(search_radio_group->width() + 20);
+  search_type_radio_scroll_area->setMinimumWidth(search_type_radio_group->sizeHint().width() + 20);
   other_box->setMinimumWidth(search_radio_group->width() + 20);
 
   search_filters_layout->addStretch(1);
 
   finder_list_layout->addLayout(search_filters_layout);
 
-  finder_list_layout->addWidget(m_skylander_list);
+  auto* gallery_layout = new QVBoxLayout;
+  gallery_layout->addWidget(m_skylander_list);
+
+  // WIDGET: Image Options
+  auto* image_layout = new QHBoxLayout;
+  auto* size_slider = new QSlider(Qt::Horizontal);
+  size_slider->setRange(SkylanderGallery::MIN_THUMBNAIL_SIZE, SkylanderGallery::MAX_THUMBNAIL_SIZE);
+  size_slider->setValue(m_skylander_list->GetThumbnailSize());
+  connect(size_slider, &QSlider::valueChanged, m_skylander_list,
+          &SkylanderGallery::SetThumbnailSize);
+  auto* export_names_btn = new QPushButton(tr("Export Image File Names"));
+  connect(export_names_btn, &QAbstractButton::clicked, m_skylander_list,
+          &SkylanderGallery::ExportImageFileNames);
+  image_layout->addWidget(new QLabel(tr("Image Size:")));
+  image_layout->addWidget(size_slider);
+  image_layout->addWidget(export_names_btn);
+  gallery_layout->addLayout(image_layout);
+
+  finder_list_layout->addLayout(gallery_layout, 1);
 
   finder_layout->addLayout(finder_list_layout);
 
@@ -453,6 +483,9 @@ QVBoxLayout* SkylanderPortalWindow::CreateFinderLayout()
 
 bool SkylanderPortalWindow::eventFilter(QObject* object, QEvent* event)
 {
+  if (object == m_group_skylanders)
+    return HandleSlotDragEvent(event);
+
   if (event->type() == QEvent::KeyPress)
   {
     // Close when escape is pressed
@@ -551,6 +584,40 @@ void SkylanderPortalWindow::LoadFromFile()
   LoadSkyfilePath(slot, file_path);
 }
 
+void SkylanderPortalWindow::CreateNewCopy()
+{
+  // CreateSkyfile overwrites existing files, so find a name which isn't in use yet
+  const QDir collection(m_collection_path);
+  const QString file_name = GetDefaultFileName(m_sky_id, m_sky_var);
+  const QString base_name = QFileInfo(file_name).completeBaseName();
+  QString path = collection.filePath(file_name);
+  for (int i = 2; QFileInfo::exists(path); ++i)
+    path = collection.filePath(QStringLiteral("%1 (%2).sky").arg(base_name, QString::number(i)));
+
+  CreateSkyfile(path, true);
+}
+
+void SkylanderPortalWindow::ShowGalleryMenu(const QPoint& pos)
+{
+  QMenu menu(this);
+
+  // Right-clicking a figure also selects it
+  if (m_skylander_list->itemAt(pos))
+  {
+    const int slot_number = GetCurrentSlot() + 1;
+    menu.addAction(tr("Load into Slot %1").arg(slot_number), this,
+                   &SkylanderPortalWindow::LoadSelected)
+        ->setEnabled(m_emulating);
+    menu.addAction(tr("Create New Copy in Slot %1").arg(slot_number), this,
+                   &SkylanderPortalWindow::CreateNewCopy)
+        ->setEnabled(m_emulating);
+    menu.addSeparator();
+  }
+  menu.addAction(tr("Open Image Folder"), m_skylander_list, &SkylanderGallery::OpenImageDirectory);
+
+  menu.exec(m_skylander_list->viewport()->mapToGlobal(pos));
+}
+
 void SkylanderPortalWindow::CreateSkylanderAdvanced()
 {
   QDialog* create_window = new QDialog;
@@ -595,7 +662,6 @@ void SkylanderPortalWindow::CreateSkylanderAdvanced()
     }
 
     const QString predef_name = m_last_skylander_path + GetDefaultFileName(m_sky_id, m_sky_var);
-
     QString file_path = DolphinFileDialog::getSaveFileName(
         this, tr("Create Skylander File"), predef_name, tr("Skylander (*.sky);;All Files (*)"));
     if (file_path.isEmpty())
@@ -663,7 +729,7 @@ void SkylanderPortalWindow::OnEmulationStateChanged(Core::State state)
 
 void SkylanderPortalWindow::UpdateCurrentIDs()
 {
-  const u32 sky_info = m_skylander_list->currentItem()->data(1).toUInt();
+  const u32 sky_info = m_skylander_list->currentItem()->data(SkylanderGallery::IDS_ROLE).toUInt();
   if (sky_info != 0xFFFFFFFF)
   {
     m_sky_id = sky_info >> 16;
@@ -710,7 +776,7 @@ void SkylanderPortalWindow::RefreshList()
           skylander->setBackground(GetBaseColor(ids, false));
           skylander->setForeground(QBrush(QColor(0, 0, 0)));
         }
-        skylander->setData(1, qvar);
+        skylander->setData(SkylanderGallery::IDS_ROLE, qvar);
         m_skylander_list->addItem(skylander);
       }
     }
@@ -735,7 +801,7 @@ void SkylanderPortalWindow::RefreshList()
           skylander->setBackground(GetBaseColor(entry.first, false));
           skylander->setForeground(QBrush(QColor(0, 0, 0)));
         }
-        skylander->setData(1, qvar);
+        skylander->setData(SkylanderGallery::IDS_ROLE, qvar);
         m_skylander_list->addItem(skylander);
       }
     }
@@ -839,6 +905,39 @@ void SkylanderPortalWindow::UpdateSlotNames()
   }
 }
 
+bool SkylanderPortalWindow::HandleSlotDragEvent(QEvent* event)
+{
+  switch (event->type())
+  {
+  case QEvent::DragEnter:
+  case QEvent::DragMove:
+  case QEvent::Drop:
+  {
+    auto* drop_event = static_cast<QDropEvent*>(event);
+    if (drop_event->source() != m_skylander_list)
+      return false;
+
+    if (event->type() == QEvent::DragEnter)
+      m_slot_before_drag = GetCurrentSlot();
+
+    // Select the hovered slot to show where the figure will end up
+    m_slot_radios[GetSlotAt(drop_event->position().toPoint())]->setChecked(true);
+    drop_event->acceptProposedAction();
+
+    // The dragged figure is always the selected one. Loading it can open message boxes, which must
+    // not happen until the drag is finished.
+    if (event->type() == QEvent::Drop)
+      QMetaObject::invokeMethod(this, &SkylanderPortalWindow::LoadSelected, Qt::QueuedConnection);
+    return true;
+  }
+  case QEvent::DragLeave:
+    m_slot_radios[m_slot_before_drag]->setChecked(true);
+    return true;
+  default:
+    return false;
+  }
+}
+
 // Helpers
 bool SkylanderPortalWindow::PassesFilter(const QString& name, u16 id, u16 var) const
 {
@@ -928,6 +1027,14 @@ u8 SkylanderPortalWindow::GetCurrentSlot() const
     }
   }
   return 0;
+}
+
+u8 SkylanderPortalWindow::GetSlotAt(const QPoint& pos) const
+{
+  u8 slot = 0;
+  while (slot < MAX_SKYLANDERS - 1 && pos.y() > m_edit_skylanders[slot]->geometry().bottom())
+    ++slot;
+  return slot;
 }
 
 int SkylanderPortalWindow::GetElementRadio() const
