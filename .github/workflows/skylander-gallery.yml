@@ -1,0 +1,96 @@
+name: Skylander gallery builds
+
+on:
+  push:
+    branches: [skylander-gallery]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows x64
+    # This image has Visual Studio 2026, which is what CMakePresets.json asks for
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          # The version number is derived from the history and tags
+          fetch-depth: 0
+
+      # The official updater would replace this build with an official one
+      - name: Configure
+        run: >
+          cmake --preset visualstudio-release-x64
+          -DENABLE_AUTOUPDATE=OFF
+          -DENABLE_TESTS=OFF
+          -DDISTRIBUTOR=${{ github.repository }}
+
+      - name: Build
+        run: cmake --build --preset visualstudio-build-release-x64 --parallel
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $binaries = "build/release/x64/Binaries"
+          foreach ($file in "Dolphin.exe", "Sys", "QtPlugins", "Qt6Core.dll", "Languages") {
+            if (-not (Test-Path "$binaries/$file")) { throw "$file is missing" }
+          }
+          Get-ChildItem $binaries
+          New-Item -ItemType Directory package | Out-Null
+          # Copying resolves symbolic links, which zip files can't store properly
+          Copy-Item -Recurse $binaries "package/Dolphin-skylander-gallery-x64"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Dolphin-skylander-gallery-windows-x64
+          path: package
+          if-no-files-found: error
+
+  linux:
+    name: Arch Linux x64
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 180
+    steps:
+      - name: Install dependencies
+        run: >
+          pacman -Syu --noconfirm --needed
+          cmake git ninja python vulkan-headers
+          alsa-lib bluez-libs bzip2 curl enet ffmpeg fmt glslang hidapi libevdev libgl libpulse
+          libspng libusb libx11 libxi libxrandr llvm lz4 lzo miniupnpc minizip-ng pugixml qt6-base
+          qt6-svg sdl3 sfml speexdsp systemd-libs xxhash xz zlib-ng zstd
+
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Build
+        run: |
+          git config --global --add safe.directory '*'
+          cmake --preset ninja-release-x64 \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DENABLE_AUTOUPDATE=OFF \
+            -DENABLE_TESTS=OFF \
+            -DDISTRIBUTOR=${{ github.repository }}
+          cmake --build --preset ninja-build-release-x64
+
+      - name: Package
+        run: |
+          QT_QPA_PLATFORM=offscreen build/release/x64/Binaries/dolphin-emu --version
+          DESTDIR="$PWD/package" cmake --install build/release/x64
+          tar -C package -caf Dolphin-skylander-gallery-arch-x64.tar.zst usr
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Dolphin-skylander-gallery-arch-x64
+          path: Dolphin-skylander-gallery-arch-x64.tar.zst
+          if-no-files-found: error
